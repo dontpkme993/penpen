@@ -384,20 +384,34 @@ const LayerMgr = {
   },
 
   mergeDown(index) {
+    // App.layers[0] 是最上層（Engine.composite 由尾往頭繪製），下方圖層是 index+1
     index = index??App.activeLayerIndex;
-    if (index<=0) return;
+    if (index<0 || index>=App.layers.length-1) return;
     const top = App.layers[index];
-    const bot = App.layers[index-1];
-    bot.ctx.save();
-    bot.ctx.globalAlpha = top.opacity/100;
-    bot.ctx.globalCompositeOperation = top.blendMode;
-    bot.ctx.drawImage(top.canvas, top.x-bot.x, top.y-bot.y);
-    bot.ctx.restore();
+    const bot = App.layers[index+1];
+    // 合併結果涵蓋兩個圖層的聯集範圍，避免上層超出下層邊界的部分被裁掉
+    const x0 = Math.min(bot.x, top.x), y0 = Math.min(bot.y, top.y);
+    const x1 = Math.max(bot.x+bot.canvas.width,  top.x+top.canvas.width);
+    const y1 = Math.max(bot.y+bot.canvas.height, top.y+top.canvas.height);
+    const merged = document.createElement('canvas');
+    merged.width = x1-x0; merged.height = y1-y0;
+    const mctx = merged.getContext('2d');
+    mctx.drawImage(bot.canvas, bot.x-x0, bot.y-y0);
+    if (top.visible) {
+      mctx.globalAlpha = top.opacity/100;
+      mctx.globalCompositeOperation = top.blendMode;
+      mctx.drawImage(top.canvas, top.x-x0, top.y-y0);
+    }
+    bot.canvas.width = merged.width; bot.canvas.height = merged.height;
+    bot.ctx = bot.canvas.getContext('2d');
+    bot.ctx.imageSmoothingEnabled = false; // 改尺寸會重置 context 狀態
+    bot.ctx.drawImage(merged, 0, 0);
+    bot.x = x0; bot.y = y0;
     // Merging always produces a pixel layer
     bot.type = 'image';
     bot.textData = null;
     App.layers.splice(index,1);
-    App.activeLayerIndex = Math.max(0, index-1);
+    App.activeLayerIndex = index; // 合併後的圖層移到原本上層的位置
     Hist.snapshot('向下合併');
     Engine.composite();
     UI.refreshLayerPanel();
