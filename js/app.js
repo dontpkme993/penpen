@@ -42,6 +42,9 @@ const App = {
 	gradient: {
 		type: 'linear'
 	},
+	crop: {
+		alphaTol: 5   // 自動裁切：忽略不透明度低於此 % 的像素（AI 去背殘渣）
+	},
 	selection: {
 		mode: 'new',
 		tolerance: 32,

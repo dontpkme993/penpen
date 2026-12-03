@@ -298,6 +298,45 @@ function _aiMorphMask(mask, w, h, amount) {
   return tmp;
 }
 
+// 清除碎塊：移除與主體不相連、「有效面積」小於 minArea 的區塊（8 連通）。
+// 有效面積 = 區塊內遮罩值總和，因此大片但很淡的殘渣也會被清掉。
+// 最大的區塊一律保留，避免參數設太大把主體也清掉。
+function _aiRemoveSpecks(mask, w, h, minArea) {
+  if (!(minArea > 0)) return mask;
+  const n = w * h;
+  const label = new Int32Array(n);        // 0 = 未標記
+  const areas = [0];
+  const stack = new Int32Array(n);
+  let next = 1;
+  for (let s = 0; s < n; s++) {
+    if (mask[s] <= 0 || label[s]) continue;
+    let sp = 0, area = 0;
+    stack[sp++] = s; label[s] = next;
+    while (sp) {
+      const i = stack[--sp];
+      area += mask[i];
+      const x = i % w, y = (i - x) / w;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy; if (yy < 0 || yy >= h) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx; if (xx < 0 || xx >= w) continue;
+          const j = yy * w + xx;
+          if (mask[j] > 0 && !label[j]) { label[j] = next; stack[sp++] = j; }
+        }
+      }
+    }
+    areas.push(area);
+    next++;
+  }
+  let biggest = 0;
+  for (let k = 1; k < areas.length; k++) if (areas[k] > areas[biggest]) biggest = k;
+  for (let i = 0; i < n; i++) {
+    const k = label[i];
+    if (k && k !== biggest && areas[k] < minArea) mask[i] = 0;
+  }
+  return mask;
+}
+
 // Separable box-blur on a Float32Array mask (O(w×h) per pass)
 function _aiBoxBlur(mask, w, h, fr) {
   fr = Math.round(fr);
@@ -424,6 +463,7 @@ const AiRmbg = {
       ['ai-threshold', 'ai-threshold-num'],
       ['ai-feather',   'ai-feather-num'],
       ['ai-expand',    'ai-expand-num'],
+      ['ai-despeckle', 'ai-despeckle-num'],
     ].forEach(([rid, nid]) => {
       const r = document.getElementById(rid), n = document.getElementById(nid);
       r.addEventListener('input',  () => n.value = r.value);
@@ -523,6 +563,7 @@ const AiRmbg = {
       threshold: +document.getElementById('ai-threshold').value / 100,
       feather:   +document.getElementById('ai-feather').value,
       expand:    +document.getElementById('ai-expand').value,
+      despeckle: +document.getElementById('ai-despeckle').value / 100,  // 佔圖片面積比例
     };
   },
 
@@ -584,7 +625,7 @@ const AiRmbg = {
   },
 
   // After inference: create an editable grayscale mask layer instead of applying directly
-  _enterMaskEditMode(targetLayer, rawMask, { threshold, feather, expand }) {
+  _enterMaskEditMode(targetLayer, rawMask, { threshold, feather, expand, despeckle = 0 }) {
     const w = targetLayer.canvas.width, h = targetLayer.canvas.height;
     const src = rawMask.data;
 
@@ -599,6 +640,7 @@ const AiRmbg = {
       const m = mask[i];
       mask[i] = m < t ? 0 : Math.min(1, (m - t) * scale);
     }
+    _aiRemoveSpecks(mask, w, h, despeckle * w * h);
 
     // Create mask layer: white = keep, black = remove
     const maskLayer = new Layer('去背遮罩', w, h);

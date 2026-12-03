@@ -615,13 +615,15 @@ const UI = {
       autoBtn.title='依當前圖層內容物自動偵測邊界並裁切';
       autoBtn.addEventListener('click',()=>{
         let minX=App.docWidth, minY=App.docHeight, maxX=-1, maxY=-1;
+        // 不透明度 ≤ 容許值的像素視為透明（濾掉 AI 去背留下的淡殘渣）
+        const aMin=Math.round((App.crop.alphaTol||0)*255/100);
         App.layers.forEach(layer=>{
           if(!layer.visible) return;
           const lw=layer.canvas.width, lh=layer.canvas.height;
           const data=layer.ctx.getImageData(0,0,lw,lh).data;
           for(let y=0;y<lh;y++)
             for(let x=0;x<lw;x++)
-              if(data[(y*lw+x)*4+3]>0){
+              if(data[(y*lw+x)*4+3]>aMin){
                 const dx=layer.x+x, dy=layer.y+y;
                 if(dx<minX)minX=dx; if(dx>maxX)maxX=dx;
                 if(dy<minY)minY=dy; if(dy>maxY)maxY=dy;
@@ -638,6 +640,17 @@ const UI = {
         App.cropDocument(docX,docY,cropW,cropH,'自動裁切');
       });
       bar.appendChild(autoBtn);
+      const tolLbl=mkLabel('忽略低於:');
+      tolLbl.title='自動裁切時，不透明度低於此值的像素視為透明（濾掉去背殘渣）';
+      bar.appendChild(tolLbl);
+      const tolNum=mkNum('opt-crop-tol',0,99,App.crop.alphaTol,44);
+      tolNum.title=tolLbl.title;
+      tolNum.addEventListener('change',()=>{
+        App.crop.alphaTol=Math.max(0,Math.min(99,+tolNum.value||0));
+        tolNum.value=App.crop.alphaTol;
+      });
+      bar.appendChild(tolNum);
+      bar.appendChild(document.createTextNode('%'));
       // separator
       const sep=document.createElement('span');
       sep.style.cssText='display:inline-block;width:1px;height:14px;background:var(--c-border2);margin:0 6px;vertical-align:middle';
