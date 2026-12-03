@@ -104,6 +104,10 @@ class History {
   }
 
   _restore(entry) {
+    // 變形 / 形狀等浮動編輯進行中先取消，否則它保留的舊畫面會蓋掉復原結果
+    const t = ToolMgr.current;
+    if (t && t._st && typeof t._cancel === 'function') t._cancel();
+
     // 快速連按復原/重做時，前一次還在解碼的圖片不能晚於後一次寫入圖層
     const seq    = this._restoreSeq = (this._restoreSeq || 0) + 1;
     const snap   = entry.snap;
@@ -238,10 +242,15 @@ class Layer {
     tc.font   = fontStr;
     if ('letterSpacing' in tc) tc.letterSpacing = `${d.letterSpacing || 0}px`;
     let maxW  = 0;
-    lines.forEach(l => { maxW = Math.max(maxW, tc.measureText(l).width); });
+    const lineW = lines.map(l => tc.measureText(l).width);
+    lineW.forEach(w => { maxW = Math.max(maxW, w); });
+    // 斜體字形會往右傾出測量寬度之外，底線則畫在字的下方：預留空間避免被裁掉
+    const slant = d.italic ? Math.ceil(d.size * 0.25) : 0;
+    const ulGap = Math.max(1, Math.round(d.size / 15));
+    const extraH = d.underline ? Math.ceil(Math.max(0, d.size * 1.1 + ulGap * 2 - lineH)) : 0;
 
-    const W = Math.max(4, Math.ceil(maxW) + PAD * 2);
-    const H = Math.max(4, Math.ceil(lines.length * lineH) + PAD * 2);
+    const W = Math.max(4, Math.ceil(maxW) + PAD * 2 + slant);
+    const H = Math.max(4, Math.ceil(lines.length * lineH) + PAD * 2 + extraH);
 
     this.canvas.width  = W;
     this.canvas.height = H;
@@ -250,12 +259,17 @@ class Layer {
     if ('letterSpacing' in this.ctx) this.ctx.letterSpacing = `${d.letterSpacing || 0}px`;
     this.ctx.fillStyle   = d.color || '#000000';
     this.ctx.textBaseline = 'top';
+    const innerW = W - slant;   // 對齊以不含斜體預留的寬度計算
     lines.forEach((line, i) => {
-      let x;
-      if (d.align === 'center') { this.ctx.textAlign = 'center'; x = W / 2; }
-      else if (d.align === 'right')  { this.ctx.textAlign = 'right';  x = W - PAD; }
-      else                           { this.ctx.textAlign = 'left';   x = PAD; }
-      this.ctx.fillText(line, x, PAD + i * lineH);
+      let x, x0;
+      if (d.align === 'center') { this.ctx.textAlign = 'center'; x = innerW / 2;   x0 = x - lineW[i] / 2; }
+      else if (d.align === 'right')  { this.ctx.textAlign = 'right';  x = innerW - PAD; x0 = x - lineW[i]; }
+      else                           { this.ctx.textAlign = 'left';   x = PAD;          x0 = x; }
+      const y = PAD + i * lineH;
+      this.ctx.fillText(line, x, y);
+      if (d.underline && lineW[i] > 0) {
+        this.ctx.fillRect(Math.round(x0), Math.round(y + d.size * 1.05), Math.ceil(lineW[i]), ulGap);
+      }
     });
   }
 

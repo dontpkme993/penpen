@@ -1350,6 +1350,14 @@ const AiUpsample = {
     if (!layer || layer.type === 'text') {
       this._setStatus('請先選取一個圖像圖層', true); return;
     }
+    // 放大後超過瀏覽器畫布上限會變成空白：依模型名稱推估倍率（無法判斷時以 4× 保守估計）
+    const mid = this._getPresetId() === 'custom'
+      ? document.getElementById('up-model-id').value : this._getPresetId();
+    const estScale = /x2|2x/i.test(mid || '') ? 2 : 4;
+    if (Math.max(App.docWidth, App.docHeight) * estScale > 16384) {
+      this._setStatus(`放大後會超過 16384 像素上限，請先縮小影像（目前 ${App.docWidth}×${App.docHeight}，約 ${estScale}×）`, true);
+      return;
+    }
 
     const ready = await this._ensurePipe();
     if (!ready) return;
@@ -1970,6 +1978,17 @@ const AiDepth = {
 
   _resetPipe() { this._pipe = null; this._loadedKey = null; },
 
+  /** 深度圖只對分析當下的文件有效：切換分頁、裁切或改尺寸後就作廢 */
+  _depthValid() {
+    if (!this._depth) return false;
+    const tabId = ProjectTabs._tabs[ProjectTabs._active]?.id ?? null;
+    if (this._depthW !== App.docWidth || this._depthH !== App.docHeight || this._depthTab !== tabId) {
+      this._resetDepth();
+      return false;
+    }
+    return true;
+  },
+
   _resetDepth() {
     this._depth = null; this._depthW = 0; this._depthH = 0;
     this._setActionsEnabled(false);
@@ -2120,6 +2139,7 @@ const AiDepth = {
       const d  = new Uint8Array(W * H);
       for (let i = 0; i < W * H; i++) d[i] = src[i * ch];
       this._depth = d; this._depthW = W; this._depthH = H;
+      this._depthTab = ProjectTabs._tabs[ProjectTabs._active]?.id ?? null;
 
       // 回報深度分布，讓使用者知道對焦滑桿該往哪調
       let min = 255, max = 0, sum = 0;
@@ -2198,7 +2218,7 @@ const AiDepth = {
   },
 
   async _onBlur() {
-    if (!this._depth) { this._setStatus('請先執行深度分析', true); return; }
+    if (!this._depthValid()) { this._setStatus('請先執行深度分析（畫面變動後需重新分析）', true); return; }
     const layer = LayerMgr.active();
     if (layer && layer.locked) { this._setStatus('目前圖層已鎖定', true); return; }
     if (!layer || layer.type === 'text') { this._setStatus('請先選取一個圖像圖層', true); return; }
@@ -2209,6 +2229,7 @@ const AiDepth = {
     if (maxRadius <= 0) { this._setStatus('模糊強度需大於 0', true); return; }
 
     document.getElementById('dep-blur-btn').disabled = true;
+    this._blurring = true;
     try {
       this._setStatus('建立模糊層級…');
       this._setProgress(-1);
@@ -2258,12 +2279,13 @@ const AiDepth = {
       this._setStatus('模糊失敗：' + err.message, true);
       console.error('[AiDepth] blur error:', err);
     } finally {
+      this._blurring = false;
       document.getElementById('dep-blur-btn').disabled = false;
     }
   },
 
   async _onSelect() {
-    if (!this._depth) { this._setStatus('請先執行深度分析', true); return; }
+    if (!this._depthValid()) { this._setStatus('請先執行深度分析（畫面變動後需重新分析）', true); return; }
 
     let lo = +document.getElementById('dep-min').value;
     let hi = +document.getElementById('dep-max').value;

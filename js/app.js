@@ -794,7 +794,10 @@ const FileManager = {
 		const ordered = new Array(project.layers.length);
 		const promises = project.layers.map((ld, i) => new Promise(resolve => {
 			const layer = new Layer(ld.name, ld.width || project.docWidth, ld.height || project.docHeight);
-			layer.id = ld.id;
+			if (typeof ld.id === 'number') layer.id = ld.id;   // 沒有 id 的舊檔沿用建構時配發的新 id
+			// 專案檔的 id 來自上次的工作階段：把 id 計數器推到它之後，避免之後新增的圖層撞號
+			// （撞號時復原/重做會把兩個圖層當成同一個）
+			if (typeof ld.id === 'number' && ld.id >= _uid) _uid = ld.id + 1;
 			layer.visible = ld.visible;
 			layer.locked = ld.locked;
 			layer.opacity = ld.opacity;
@@ -980,8 +983,20 @@ const ProjectTabs = {
 	},
 
 	/* ── Switch to a tab by index ── */
+	/** AI 工具執行中或去背遮罩編輯中：結果會寫回「目前」文件，此時不能切換或關閉分頁 */
+	_aiBusy() {
+		// 這些按鈕只在執行中（或去背遮罩編輯中）才會停用；景深模糊按鈕閒置時也會停用，改看旗標
+		const busy = ['ai-run-btn', 'inp-run-btn', 'up-run-btn', 'outp-run-btn', 'dep-analyze-btn']
+			.some(id => document.getElementById(id)?.disabled)
+			|| (typeof AiDepth !== 'undefined' && !!AiDepth._blurring);
+		if (busy) alert('AI 工具處理中（或去背遮罩編輯中），請先完成或取消後再切換分頁');
+		return busy;
+	},
+
 	switchTo(index) {
 		if (index === this._active || index < 0 || index >= this._tabs.length) return;
+		if (this._aiBusy()) return;
+		if (typeof AiSam !== 'undefined') AiSam._points = [];   // 智慧選取的點屬於原文件
 		this._saveCurrentState();
 		this._active = index;
 		this._restoreState(this._tabs[index]);
@@ -990,6 +1005,7 @@ const ProjectTabs = {
 
 	/* ── Close a tab ── */
 	async closeTab(index) {
+		if (this._aiBusy()) return;
 		if (this._isDirty(index)) {
 			// If closing a non-active tab, switch to it first so saveProject works
 			if (index !== this._active) {
@@ -1088,6 +1104,11 @@ function initKeyboard() {
 		const ctrl = e.ctrlKey || e.metaKey;
 		const shift = e.shiftKey;
 		const alt = e.altKey;
+
+		// 沒有開啟文件（歡迎畫面）時只允許新增 / 開啟，其餘快捷鍵會在沒有文件的狀態下建立圖層等
+		if (!App.docWidth || !App.layers.length) {
+			if (!(ctrl && !shift && !alt && ['n', 'o'].includes(e.key.toLowerCase()))) return;
+		}
 
 		// ── Tool shortcuts ──
 		if (!ctrl && !shift && !alt) {
@@ -1223,10 +1244,11 @@ function initKeyboard() {
 					break;
 				case 'a':
 					Selection.selectAll();
+					Hist.snapshot('全選');
 					e.preventDefault();
 					break;
 				case 'd':
-					Selection.deselect();
+					if (!Selection.empty()) { Selection.deselect(); Hist.snapshot('取消選取'); }
 					e.preventDefault();
 					break;
 				case 'c':
@@ -1243,6 +1265,7 @@ function initKeyboard() {
 					break;
 				case 'i':
 					Selection.invert();
+					Hist.snapshot('反向選取');
 					e.preventDefault();
 					break;
 				case 'u':
@@ -1309,6 +1332,7 @@ case 'e':
 					break;
 				case 'i':
 					Selection.invert();
+					Hist.snapshot('反向選取');
 					e.preventDefault();
 					break;
 			}

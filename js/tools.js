@@ -790,7 +790,16 @@ class TextTool {
     if(align==='center')    {oc.textAlign='center';drawX=anchorX+W/2;}
     else if(align==='right'){oc.textAlign='right'; drawX=anchorX+W-PAD;}
     else                    {oc.textAlign='left';  drawX=anchorX+PAD;}
-    txt.split('\n').forEach((line,i)=>oc.fillText(line,drawX,anchorY+PAD+i*lineH));
+    const ul=this._uline(), ulH=Math.max(1,Math.round(size/15));
+    txt.split('\n').forEach((line,i)=>{
+      const y=anchorY+PAD+i*lineH;
+      oc.fillText(line,drawX,y);
+      if(ul){
+        const lw=oc.measureText(line).width;
+        const x0= align==='center' ? drawX-lw/2 : align==='right' ? drawX-lw : drawX;
+        oc.fillRect(x0, y+size*1.05, lw, ulH);
+      }
+    });
     oc.restore();
   }
 }
@@ -810,8 +819,8 @@ class GradientTool {
     if(!this._drawing) return;
     this._drawing=false;
     const l=LayerMgr.active(); if(!l||l.locked||l.type==='text') return;
-    Hist.snapshot('漸層');
     this._applyGradient(l, this._sx,this._sy, x, y);
+    Hist.snapshot('漸層');   // 歷史紀錄存的是「操作後」的狀態
     Engine.composite();
   }
   _applyGradient(layer, x1,y1,x2,y2){

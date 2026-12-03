@@ -853,7 +853,15 @@ const UI = {
 
   /* ── Menus ── */
   _initMenus() {
-    const bind=(id,fn)=>{ const el=document.getElementById(id); if(el) el.addEventListener('click',fn); };
+    // 沒有開啟文件時，只放行不需要文件的選單項目（其餘會在空狀態下建立圖層、開對話框等）
+    const NO_DOC_OK=new Set(['m-new','m-open','m-open-project','m-open-url','m-about-penpen','m-github','m-changelog','m-rulers','m-grid']);
+    const bind=(id,fn)=>{
+      const el=document.getElementById(id);
+      if(el) el.addEventListener('click',(...a)=>{
+        if((!App.docWidth || !App.layers.length) && !NO_DOC_OK.has(id)) return;
+        fn(...a);
+      });
+    };
 
     // File
     bind('m-new',          ()=>this.showDialog('dlg-new'));
@@ -947,11 +955,20 @@ const UI = {
 
   /* ── Dialogs ── */
   _initDialogs() {
+    // 瀏覽器單張畫布的上限（Chrome/Edge 單邊 32767、總面積約 2.68 億像素；Safari 更小），
+    // 超過時畫布會直接變空白，這裡保守取單邊 16384。
+    const MAX_SIDE=16384;
+    const tooBig=(w,h)=>{
+      if(w<=MAX_SIDE && h<=MAX_SIDE) return false;
+      alert(`尺寸過大：單邊最多 ${MAX_SIDE} 像素`);
+      return true;
+    };
     // New document
     document.getElementById('nw-ok').addEventListener('click', ()=>{
       const w=Math.max(1,parseInt(document.getElementById('nw-width').value)||800);
       const h=Math.max(1,parseInt(document.getElementById('nw-height').value)||600);
       const bg=document.getElementById('nw-bg').value;
+      if(tooBig(w,h)) return;
       this.hideDialog('dlg-new');
       App.newDocument(w,h,bg);
     });
@@ -981,6 +998,7 @@ const UI = {
       const w=Math.max(1,parseInt(document.getElementById('is-width').value)||App.docWidth);
       const h=Math.max(1,parseInt(document.getElementById('is-height').value)||App.docHeight);
       const resample=document.getElementById('is-resample').value;
+      if(tooBig(w,h)) return;
       this.hideDialog('dlg-imgsize');
       App.resizeDocument(w,h,resample);
     });
@@ -993,6 +1011,7 @@ const UI = {
       const activeAnchor=document.querySelector('.anchor-btn.active');
       const ax=parseFloat(activeAnchor?.dataset.ax||0);
       const ay=parseFloat(activeAnchor?.dataset.ay||0);
+      if(tooBig(w,h)) return;
       this.hideDialog('dlg-canvassize');
       App.canvasResize(w,h,ax,ay);
     });
