@@ -64,7 +64,7 @@
         "AI 擴展畫面（Outpainting）",
         "AI 景深（深度估計、景深模糊、依深度選取）",
         "多分頁同時開啟多個專案",
-        "專案格式 .pp 儲存與還原",
+        "專案格式 .pp 儲存與還原（含編輯歷史）",
         "匯出 PNG / JPEG / WebP",
         "完整 Undo/Redo",
         "尺規、格線、縮圖導航",
@@ -73,7 +73,7 @@
       "screenshot": "https://dontpkme993.github.io/penpen/icons/cover.png",
       "inLanguage": "zh-TW",
       "image": "https://dontpkme993.github.io/penpen/icons/cover.png",
-      "softwareVersion": "0.11.1",
+      "softwareVersion": "0.12.0",
       "license": "https://opensource.org/licenses/MIT",
       "codeRepository": "https://github.com/dontpkme993/penpen"
     }
@@ -174,6 +174,7 @@
                 <div class="drop-sep"></div>
                 <div class="drop-item" id="m-save-project">儲存專案 (.pp)<kbd>Ctrl+S</kbd></div>
                 <div class="drop-item" id="m-open-project">開啟專案 (.pp)…</div>
+                <div class="drop-item view-toggle-item view-on" id="m-save-history" title="儲存專案時一併存入編輯歷史，重新開啟後可繼續復原/重做（檔案會變大）"><span class="panel-menu-check">✓</span>專案包含編輯歷史</div>
                 <div class="drop-sep"></div>
                 <div class="drop-item" id="m-export">匯出…<kbd>Ctrl+Shift+E</kbd></div>
                 <div class="drop-sep"></div>
@@ -1400,7 +1401,7 @@
       <dd>支援 Chrome、Firefox、Edge、Safari 等現代瀏覽器。AI 功能建議使用支援 WebGPU 的 Chrome 以獲得最佳效能。</dd>
 
       <dt>可以儲存作業進度嗎？</dt>
-      <dd>可以。PENPEN 支援 .pp 專案格式，完整保留所有圖層、位置、不透明度與混合模式，文字圖層重新開啟後仍可編輯（編輯歷史不會存入專案檔）。也支援多分頁同時開啟多個專案。</dd>
+      <dd>可以。PENPEN 支援 .pp 專案格式，完整保留所有圖層、位置、不透明度與混合模式，文字圖層重新開啟後仍可編輯；預設也會一併保存編輯歷史，重新開啟後可繼續復原/重做（可在「檔案」選單關閉以縮小檔案）。也支援多分頁同時開啟多個專案。</dd>
 
       <dt>支援哪些匯出格式？</dt>
       <dd>支援匯出為 PNG、JPEG、WebP，JPEG 與 WebP 可調整壓縮品質。</dd>

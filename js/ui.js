@@ -854,7 +854,7 @@ const UI = {
   /* ── Menus ── */
   _initMenus() {
     // 沒有開啟文件時，只放行不需要文件的選單項目（其餘會在空狀態下建立圖層、開對話框等）
-    const NO_DOC_OK=new Set(['m-new','m-open','m-open-project','m-open-url','m-about-penpen','m-github','m-changelog','m-rulers','m-grid']);
+    const NO_DOC_OK=new Set(['m-new','m-open','m-open-project','m-open-url','m-about-penpen','m-github','m-changelog','m-rulers','m-grid','m-save-history']);
     const bind=(id,fn)=>{
       const el=document.getElementById(id);
       if(el) el.addEventListener('click',(...a)=>{
@@ -868,6 +868,14 @@ const UI = {
     bind('m-open',         ()=>{ FileManager._placeMode = false; document.getElementById('file-input').click(); });
     bind('m-save-project', ()=>FileManager.saveProject());
     bind('m-open-project', ()=>document.getElementById('wpp-input').click());
+    // 專案包含編輯歷史（預設開啟，記在 localStorage）
+    const histItem=document.getElementById('m-save-history');
+    histItem?.classList.toggle('view-on', FileManager.saveHistoryEnabled());
+    bind('m-save-history', ()=>{
+      const on=!FileManager.saveHistoryEnabled();
+      try { localStorage.setItem('penpen.saveHistory', on?'1':'0'); } catch(e) {}
+      histItem.classList.toggle('view-on', on);
+    });
     bind('m-export',       ()=>this.showExportDialog());
     bind('m-print',        ()=>FileManager.printCanvas());
     bind('m-place',        ()=>{ FileManager._placeMode = true; document.getElementById('file-input').click(); });

@@ -7,7 +7,7 @@
     ·
     <a href="https://github.com/dontpkme993/penpen/issues">回報問題</a>
   </p>
-  <img src="https://img.shields.io/badge/version-0.11.1-blue" alt="version">
+  <img src="https://img.shields.io/badge/version-0.12.0-blue" alt="version">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="license">
   <img src="https://img.shields.io/badge/no_backend-pure_frontend-orange" alt="pure frontend">
 </div>
@@ -91,7 +91,7 @@ PENPEN 是一款完全在瀏覽器中運行的圖像編輯器，基於 HTML5 Can
 ### 其他功能
 
 - **多分頁**：同時開啟多個專案，自動儲存各分頁狀態
-- **專案格式**：儲存 / 開啟 `.pp` 格式，保留所有圖層（文字圖層可再編輯）；編輯歷史不存入專案檔
+- **專案格式**：儲存 / 開啟 `.pp` 格式，保留所有圖層（文字圖層可再編輯）與編輯歷史，重新開啟後可繼續復原/重做（可在「檔案」選單關閉歷史以縮小檔案）
 - **匯出**：PNG、JPEG、WebP（可調整品質）
 - **完整 Undo/Redo**：幾乎所有操作均可復原
 - **選取操作**：擴大 / 內縮選取區、反向選取、全選
@@ -193,7 +193,7 @@ penpen/
 支援 Chrome、Firefox、Edge、Safari 等現代瀏覽器。AI 功能建議使用支援 WebGPU 的 Chrome 以獲得最佳效能。
 
 **可以儲存作業進度嗎？**
-可以。PENPEN 支援 `.pp` 專案格式，完整保留所有圖層、位置、不透明度與混合模式，文字圖層重新開啟後仍可編輯，可繼續作業（編輯歷史不會存入專案檔）。
+可以。PENPEN 支援 `.pp` 專案格式，完整保留所有圖層、位置、不透明度與混合模式，文字圖層重新開啟後仍可編輯；預設也會一併保存編輯歷史，重新開啟後可繼續復原/重做（可在「檔案」選單關閉以縮小檔案）。
 
 **支援哪些匯出格式？**
 支援匯出為 PNG、JPEG、WebP，JPEG 與 WebP 可調整壓縮品質。

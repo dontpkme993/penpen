@@ -671,6 +671,99 @@ const FileManager = {
 		reader.readAsDataURL(file);
 	},
 
+	/* ── 專案內的編輯歷史 ──────────────────────────────
+	   每筆歷史紀錄都存了「所有圖層」的 dataURL，直接寫入會讓檔案暴增。
+	   相同的圖層畫面只存一份（pool），紀錄裡只記索引；選取遮罩用 RLE 壓縮。 */
+	saveHistoryEnabled() {
+		try { return localStorage.getItem('penpen.saveHistory') !== '0'; } catch (e) { return true; }
+	},
+
+	_encodeMask(mask) {
+		// RLE：[值, 長度, 值, 長度, ...]；雜訊太多（羽化）壓不下來時改存 base64 原始位元組
+		const runs = [];
+		for (let i = 0; i < mask.length;) {
+			const v = mask[i];
+			let j = i + 1;
+			while (j < mask.length && mask[j] === v) j++;
+			runs.push(v, j - i);
+			i = j;
+		}
+		if (runs.length <= mask.length / 4) return { rle: runs };
+		let bin = '';
+		for (let i = 0; i < mask.length; i += 0x8000)
+			bin += String.fromCharCode.apply(null, mask.subarray(i, i + 0x8000));
+		return { b64: btoa(bin) };
+	},
+
+	_decodeMask(enc, len) {
+		const out = new Uint8Array(len);
+		if (enc.rle) {
+			let p = 0;
+			for (let i = 0; i < enc.rle.length; i += 2) {
+				out.fill(enc.rle[i], p, Math.min(len, p + enc.rle[i + 1]));
+				p += enc.rle[i + 1];
+			}
+		} else if (enc.b64) {
+			const bin = atob(enc.b64);
+			for (let i = 0; i < Math.min(len, bin.length); i++) out[i] = bin.charCodeAt(i);
+		}
+		return out;
+	},
+
+	_serializeHistory() {
+		if (!Hist.stack.length) return null;
+		const pool = [], poolIdx = new Map();
+		const ref = url => {
+			let i = poolIdx.get(url);
+			if (i === undefined) { i = pool.length; pool.push(url); poolIdx.set(url, i); }
+			return i;
+		};
+		const entries = Hist.stack.map(e => ({
+			label: e.label,
+			docWidth: e.docWidth,
+			docHeight: e.docHeight,
+			snap: e.snap.map(sn => {
+				const { dataURL, ...rest } = sn;
+				return { ...rest, img: ref(dataURL) };
+			}),
+			sel: (e.sel && e.sel.mask && e.sel.bbox)
+				? { bbox: e.sel.bbox, mask: this._encodeMask(e.sel.mask) }
+				: null
+		}));
+		return { pool, entries, index: Hist.index };
+	},
+
+	/** 由專案檔還原歷史紀錄；格式不對時回傳 false，呼叫端改建一筆「開啟專案」 */
+	_restoreHistory(h) {
+		if (!h || !Array.isArray(h.entries) || !Array.isArray(h.pool) || !h.entries.length) return false;
+		try {
+			const stack = h.entries.map(e => {
+				const W = e.docWidth, H = e.docHeight;
+				return {
+					label: e.label,
+					docWidth: W,
+					docHeight: H,
+					snap: e.snap.map(sn => {
+						const { img, ...rest } = sn;
+						// 歷史裡可能有已刪除圖層的 id：一樣推進計數器，避免新圖層撞號後被復原誤認
+						if (typeof rest.id === 'number' && rest.id >= _uid) _uid = rest.id + 1;
+						return { ...rest, dataURL: h.pool[img] };
+					}),
+					sel: e.sel
+						? { bbox: { ...e.sel.bbox }, mask: this._decodeMask(e.sel.mask, W * H) }
+						: { bbox: null, mask: null }
+				};
+			});
+			if (stack.some(e => e.snap.some(sn => typeof sn.dataURL !== 'string'))) return false;
+			Hist.stack = stack;
+			Hist.index = Math.max(0, Math.min(stack.length - 1, h.index | 0));
+			return true;
+		} catch (err) {
+			console.warn('[Project] 歷史紀錄還原失敗，改為只載入圖層', err);
+			return false;
+		}
+	},
+
 	/* ── 儲存專案 (.pp) ── */
 	async saveProject() {
 		if (!App.docWidth || App.layers.length === 0) {
@@ -695,8 +788,9 @@ const FileManager = {
 			textData: l.textData ? { ...l.textData } : null
 		}));
 
+		const history = this.saveHistoryEnabled() ? this._serializeHistory() : null;
 		const project = {
-			version: 1,
+			version: history ? 2 : 1,   // v2 = 含編輯歷史；舊版讀檔會忽略 history 欄位
 			appName: 'PENPEN',
 			savedAt: new Date().toISOString(),
 			docWidth: App.docWidth,
@@ -705,7 +799,8 @@ const FileManager = {
 			fgColor: App.fgColor,
 			bgColor: App.bgColor,
 			zoom: App.zoom,
-			layers: layersData
+			layers: layersData,
+			...(history ? { history } : {})
 		};
 
 		const json = JSON.stringify(project);
@@ -854,10 +949,20 @@ const FileManager = {
 			App.setFgColor(project.fgColor || '#000000');
 			App.setBgColor(project.bgColor || '#ffffff');
 
-			// 重設歷史（新增一筆「開啟專案」紀錄）
-			Hist.stack = [];
-			Hist.index = -1;
-			Hist.snapshot('開啟專案');
+			// 還原專案內的編輯歷史；沒有（或舊格式）就新建一筆「開啟專案」紀錄
+			if (this._restoreHistory(project.history)) {
+				const cur = Hist.stack[Hist.index];
+				if (cur.sel && cur.sel.mask && cur.sel.mask.length === Selection.mask.length) {
+					Selection.mask.set(cur.sel.mask);
+					Selection.bbox = cur.sel.bbox ? { ...cur.sel.bbox } : null;
+					Selection._maskDirty = true;
+					Selection._updateStatus();
+				}
+			} else {
+				Hist.stack = [];
+				Hist.index = -1;
+				Hist.snapshot('開啟專案');
+			}
 
 			// 更新 UI
 			Engine.composite();
