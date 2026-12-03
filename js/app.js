@@ -284,11 +284,22 @@ const App = {
 			tctx.drawImage(mc, 0, 0);
 			l.ctx.drawImage(tmp, -l.x, -l.y);
 		} else {
-			l.ctx.fillRect(0, 0, this.docWidth, this.docHeight);
+			// 圖層座標 = 文件座標 - 圖層位移；填滿圖層落在畫布內的部分
+			l.ctx.fillRect(-l.x, -l.y, this.docWidth, this.docHeight);
 		}
 		l.ctx.restore();
+		this._rasterizeText(l);
 		Hist.snapshot(label);
 		Engine.composite();
+	},
+
+	/** 文字圖層被直接改過像素後轉為點陣圖層，否則復原/重做時會依 textData 重新排版而丟失修改 */
+	_rasterizeText(l) {
+		if (l && l.type === 'text') {
+			l.type = 'image';
+			l.textData = null;
+			UI.refreshLayerPanel();
+		}
 	},
 
 	fillBg() {
@@ -308,8 +319,8 @@ const App = {
 			// copy whole layer
 			this._clipboard = {
 				canvas: document.createElement('canvas'),
-				x: 0,
-				y: 0
+				x: l.x,
+				y: l.y
 			};
 			this._clipboard.canvas.width = l.canvas.width;
 			this._clipboard.canvas.height = l.canvas.height;
@@ -381,6 +392,7 @@ const App = {
 			l.ctx.drawImage(mc, -l.x, -l.y);
 			l.ctx.restore();
 		}
+		this._rasterizeText(l);
 		Hist.snapshot('剪下');
 		Engine.composite();
 	},
@@ -408,6 +420,7 @@ const App = {
 			l.ctx.drawImage(mc, -l.x, -l.y);
 			l.ctx.restore();
 		}
+		this._rasterizeText(l);
 		Hist.snapshot('清除');
 		Engine.composite();
 	},
@@ -500,7 +513,18 @@ const FileManager = {
 		const fmt = document.getElementById('exp-format').value;
 		const qual = parseInt(document.getElementById('exp-quality').value) / 100;
 		const mime = 'image/' + fmt;
-		Engine.compCanvas.toBlob(blob => {
+		// JPEG 沒有透明度：直接輸出時透明區域會變成黑色，先墊白底
+		let src = Engine.compCanvas;
+		if (fmt === 'jpeg') {
+			src = document.createElement('canvas');
+			src.width = Engine.compCanvas.width;
+			src.height = Engine.compCanvas.height;
+			const sc = src.getContext('2d');
+			sc.fillStyle = '#ffffff';
+			sc.fillRect(0, 0, src.width, src.height);
+			sc.drawImage(Engine.compCanvas, 0, 0);
+		}
+		src.toBlob(blob => {
 			const url = URL.createObjectURL(blob);
 			const a = document.createElement('a');
 			a.href = url;
@@ -555,6 +579,7 @@ const FileManager = {
 				// Register as new tab
 				ProjectTabs._addTab(baseName, file.name);
 			};
+			img.onerror = () => alert(`無法開啟「${file.name}」：檔案損毀或格式不支援`);
 			img.src = e.target.result;
 		};
 		reader.readAsDataURL(file);
@@ -701,7 +726,7 @@ const FileManager = {
 
 		// Mark current tab as saved (no unsaved changes)
 		const activeTab = ProjectTabs._tabs[ProjectTabs._active];
-		if (activeTab) activeTab.savedHistIndex = Hist.index;
+		if (activeTab) activeTab.savedHistEntry = Hist.stack[Hist.index] || null;
 
 		// Sync tab name & title to the saved filename
 		ProjectTabs.renameActiveTab(savedName);
@@ -875,7 +900,8 @@ const ProjectTabs = {
 			bgColor:        App.bgColor,
 			histStack:      Hist.stack.slice(),
 			histIndex:      Hist.index,
-			savedHistIndex: Hist.index,
+			// 用紀錄物件本身判斷是否已存檔：歷史滿 MAX_HISTORY 筆後索引會固定不動，用索引會誤判為已儲存
+			savedHistEntry: Hist.stack[Hist.index] || null,
 			selMask:        Selection.mask ? new Uint8Array(Selection.mask) : null,
 			selBbox:        Selection.bbox ? { ...Selection.bbox } : null
 		};
@@ -926,8 +952,10 @@ const ProjectTabs = {
 	_isDirty(index) {
 		const tab = this._tabs[index];
 		if (!tab) return false;
-		const currentHistIndex = (index === this._active) ? Hist.index : tab.histIndex;
-		return currentHistIndex !== tab.savedHistIndex;
+		const cur = (index === this._active)
+			? (Hist.stack[Hist.index] || null)
+			: (tab.histStack[tab.histIndex] || null);
+		return cur !== tab.savedHistEntry;
 	},
 
 	/* ── Show a 3-button save-confirm dialog; returns 'save' | 'nosave' | 'cancel' ── */
@@ -990,6 +1018,9 @@ const ProjectTabs = {
 			App.activeLayerIndex = 0;
 			Hist.stack = [];
 			Hist.index = -1;
+			// 清掉選取，避免螞蟻線計時器在歡迎畫面背後持續重繪
+			Selection.bbox = null;
+			Selection.drawAnts(null, 0);
 			const _sa = document.getElementById('canvas-scroll-area');
 			_sa.scrollLeft = 0;
 			_sa.scrollTop  = 0;

@@ -14,6 +14,14 @@ const Filters = {
 
   _noHistory: false,
 
+  /** 正式套用（非預覽）時記錄歷史。文字圖層套用濾鏡後轉為點陣圖層，
+      否則復原/重做時會依 textData 重新排版文字，濾鏡效果就消失了。 */
+  _commit(l, label) {
+    if (this._noHistory) return;
+    if (l && l.type === 'text') { l.type = 'image'; l.textData = null; UI.refreshLayerPanel(); }
+    Hist.snapshot(label);
+  },
+
   _withHistory(label, fn) {
     const l = this._getActive();
     if (!l) return;
@@ -21,7 +29,7 @@ const Filters = {
     const id = l.ctx.getImageData(0, 0, W, H);
     fn(id.data, W, H);
     l.ctx.putImageData(id, 0, 0);
-    if (!this._noHistory) Hist.snapshot(label);
+    this._commit(l, label);
     Engine.composite();
   },
 
@@ -167,7 +175,7 @@ const Filters = {
     const tmp=new Uint8ClampedArray(dst.data);
     this._convolveV(tmp,dst.data,W,H,kernel);
     l.ctx.putImageData(dst,0,0);
-    if (!this._noHistory) Hist.snapshot('高斯模糊');
+    this._commit(l, '高斯模糊');
     Engine.composite();
   },
 
@@ -238,7 +246,7 @@ const Filters = {
       }
     }
     l.ctx.putImageData(dst,0,0);
-    if (!this._noHistory) Hist.snapshot('方塊模糊');
+    this._commit(l, '方塊模糊');
     Engine.composite();
   },
 
@@ -271,7 +279,7 @@ const Filters = {
         d[di]=clamp(rr); d[di+1]=clamp(gg); d[di+2]=clamp(bb); d[di+3]=s[di+3];
       }
     l.ctx.putImageData(dst,0,0);
-    if (!this._noHistory) Hist.snapshot('銳利化');
+    this._commit(l, '銳利化');
     Engine.composite();
   },
 
@@ -303,7 +311,7 @@ const Filters = {
       }
     }
     l.ctx.putImageData(orig,0,0);
-    if (!this._noHistory) Hist.snapshot('遮色片銳利化');
+    this._commit(l, '遮色片銳利化');
     Engine.composite();
   },
 
@@ -346,7 +354,7 @@ const Filters = {
         d[di]=rs[mid];d[di+1]=gs[mid];d[di+2]=bs[mid];d[di+3]=s[di+3];
       }
     l.ctx.putImageData(dst,0,0);
-    if (!this._noHistory) Hist.snapshot('中位數');
+    this._commit(l, '中位數');
     Engine.composite();
   },
 
@@ -374,7 +382,7 @@ const Filters = {
         d[di]=rr/n;d[di+1]=gg/n;d[di+2]=bb/n;d[di+3]=aa/n;
       }
     l.ctx.putImageData(dst,0,0);
-    if (!this._noHistory) Hist.snapshot('移動模糊');
+    this._commit(l, '移動模糊');
     Engine.composite();
   },
 
@@ -396,7 +404,7 @@ const Filters = {
           }
       }
     l.ctx.putImageData(src,0,0);
-    if (!this._noHistory) Hist.snapshot('像素化');
+    this._commit(l, '像素化');
     Engine.composite();
   },
 
@@ -418,17 +426,19 @@ const Filters = {
   /** Vignette */
   vignette(strength=0.5, radius=0.75) {
     const l=this._getActive(); if(!l) return;
+    // 只壓暗 RGB、不動 alpha：用 multiply 填色會把透明區域（例如去背後的背景）塗黑
     const W=l.canvas.width, H=l.canvas.height;
-    // draw radial gradient on top with multiply
-    l.ctx.save();
-    const grad=l.ctx.createRadialGradient(W/2,H/2,0,W/2,H/2,Math.max(W,H)*radius);
-    grad.addColorStop(0,'rgba(0,0,0,0)');
-    grad.addColorStop(1,`rgba(0,0,0,${strength})`);
-    l.ctx.globalCompositeOperation='multiply';
-    l.ctx.fillStyle=grad;
-    l.ctx.fillRect(0,0,W,H);
-    l.ctx.restore();
-    if (!this._noHistory) Hist.snapshot('暗角');
+    const id=l.ctx.getImageData(0,0,W,H), d=id.data;
+    const cx=W/2, cy=H/2, R=Math.max(W,H)*radius;
+    for(let y=0;y<H;y++)
+      for(let x=0;x<W;x++){
+        const t=Math.min(1, Math.hypot(x+0.5-cx, y+0.5-cy)/R);
+        const f=1-strength*t;
+        const i=(y*W+x)*4;
+        d[i]*=f; d[i+1]*=f; d[i+2]*=f;
+      }
+    l.ctx.putImageData(id,0,0);
+    this._commit(l, '暗角');
     Engine.composite();
   },
 
@@ -515,7 +525,7 @@ const Filters = {
         d[di]=rr/steps;d[di+1]=gg/steps;d[di+2]=bb/steps;d[di+3]=aa/steps;
       }
     l.ctx.putImageData(dst,0,0);
-    if (!this._noHistory) Hist.snapshot('放射模糊');
+    this._commit(l, '放射模糊');
     Engine.composite();
   }
 };

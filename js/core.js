@@ -104,6 +104,8 @@ class History {
   }
 
   _restore(entry) {
+    // 快速連按復原/重做時，前一次還在解碼的圖片不能晚於後一次寫入圖層
+    const seq    = this._restoreSeq = (this._restoreSeq || 0) + 1;
     const snap   = entry.snap;
     const docW   = entry.docWidth  || App.docWidth;
     const docH   = entry.docHeight || App.docHeight;
@@ -137,6 +139,7 @@ class History {
       } else {
         const img = new Image();
         img.onload = () => {
+          if (seq !== this._restoreSeq) { res(); return; }
           const w = s.width  || img.width  || docW;
           const h = s.height || img.height || docH;
           // Resize canvas if dimensions changed (e.g. after crop / canvas-resize / rotate)
@@ -160,6 +163,7 @@ class History {
     App.layers.sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id));
 
     Promise.all(promises).then(()=>{
+      if (seq !== this._restoreSeq) return;
       App.activeLayerIndex = Math.min(App.activeLayerIndex, App.layers.length-1);
       // Restore selection state
       if (entry.sel && entry.sel.mask) {
@@ -167,6 +171,7 @@ class History {
         Selection.bbox = entry.sel.bbox ? { ...entry.sel.bbox } : null;
         Selection._maskDirty = true;
       }
+      Selection._updateStatus();
       Engine.composite();
       UI.refreshLayerPanel();
       UI.updateLayerControls();
@@ -340,8 +345,8 @@ const LayerMgr = {
     l.visible   = src.visible;
     l.type      = src.type;
     l.textData  = src.textData ? { ...src.textData } : null;
-    App.layers.splice(App.activeLayerIndex+1,0,l);
-    App.activeLayerIndex++;
+    // App.layers[0] 是最上層：副本插在原圖層的上方，並選取副本
+    App.layers.splice(App.activeLayerIndex,0,l);
     Hist.snapshot('複製圖層');
     Engine.composite();
     UI.refreshLayerPanel();

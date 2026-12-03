@@ -572,6 +572,7 @@ const AiRmbg = {
       this._setStatus('請先確認或取消目前的遮罩編輯', true); return;
     }
     const layer = LayerMgr.active();
+    if (layer && layer.locked) { this._setStatus('目前圖層已鎖定', true); return; }
     if (!layer || layer.type === 'text' || layer.type === 'rmbg-mask') {
       this._setStatus('請先選取一個圖像圖層', true); return;
     }
@@ -678,6 +679,14 @@ const AiRmbg = {
     this._setStatus('遮罩已建立。用筆刷塗回要保留的部分、橡皮擦擦掉要移除的部分，完成後確認套用');
   },
 
+  // 移除所有含遮罩圖層的歷史紀錄（遮罩編輯過程），回到建立遮罩前的狀態。
+  // 不依賴紀錄索引：編輯超過 MAX_HISTORY 筆時舊紀錄會被擠掉，索引就不準了。
+  _dropMaskEditHistory(maskId) {
+    if (maskId == null) return;
+    Hist.stack = Hist.stack.filter(e => !e.snap.some(s => s.id === maskId));
+    Hist.index = Hist.stack.length - 1;
+  },
+
   // Apply the edited mask layer to the original image, then clean up
   _confirmApply() {
     const maskLayer   = App.layers.find(l => l.id === this._pendingMaskLayerId);
@@ -688,7 +697,7 @@ const AiRmbg = {
       return;
     }
 
-    const histBase = this._maskEditHistoryBase;
+    const maskId = maskLayer.id;
 
     // 依兩圖層在文件中的實際位置對齊遮罩（使用者編輯期間可能移動過任一圖層）
     const tw = targetLayer.canvas.width, th = targetLayer.canvas.height;
@@ -723,10 +732,7 @@ const AiRmbg = {
     this._clearMaskEditState();
 
     // Discard all mask-editing history, then record a single "after AI" state
-    if (histBase >= 0) {
-      Hist.stack.splice(histBase + 1);
-      Hist.index = histBase;
-    }
+    this._dropMaskEditHistory(maskId);
     Hist.snapshot('AI 去背');
     Engine.composite();
     UI.refreshLayerPanel();
@@ -737,8 +743,8 @@ const AiRmbg = {
 
   // Discard the mask layer and leave the original image unchanged
   _cancelMask() {
-    const histBase = this._maskEditHistoryBase;
-    const maskLayer = App.layers.find(l => l.id === this._pendingMaskLayerId);
+    const maskId = this._pendingMaskLayerId;
+    const maskLayer = App.layers.find(l => l.id === maskId);
     if (maskLayer) {
       const maskIdx = App.layers.indexOf(maskLayer);
       if (maskIdx >= 0) App.layers.splice(maskIdx, 1);
@@ -747,11 +753,9 @@ const AiRmbg = {
     this._clearMaskEditState();
 
     // Discard all mask-editing history, leaving history at pre-mask state
-    if (histBase >= 0) {
-      Hist.stack.splice(histBase + 1);
-      Hist.index = histBase;
-      UI.refreshHistory();
-    }
+    this._dropMaskEditHistory(maskId);
+    if (!Hist.stack.length) Hist.snapshot('取消 AI 去背');   // 建立前的紀錄已被擠掉時，補一筆目前狀態
+    UI.refreshHistory();
 
     Engine.composite();
     UI.refreshLayerPanel();
@@ -953,6 +957,7 @@ const AiInpaint = {
       this._setStatus('請先建立選取區域，標記要移除的物體', true); return;
     }
     const layer = LayerMgr.active();
+    if (layer && layer.locked) { this._setStatus('目前圖層已鎖定', true); return; }
     if (!layer || layer.type === 'text') {
       this._setStatus('請先選取一個圖像圖層', true); return;
     }
@@ -2195,6 +2200,7 @@ const AiDepth = {
   async _onBlur() {
     if (!this._depth) { this._setStatus('請先執行深度分析', true); return; }
     const layer = LayerMgr.active();
+    if (layer && layer.locked) { this._setStatus('目前圖層已鎖定', true); return; }
     if (!layer || layer.type === 'text') { this._setStatus('請先選取一個圖像圖層', true); return; }
 
     const focus     = +document.getElementById('dep-focus').value;   // 0–255 對焦深度

@@ -679,12 +679,15 @@ const UI = {
     const blendSel=document.getElementById('layer-blend-mode');
     blendSel.addEventListener('change', ()=>{
       LayerMgr.setBlendMode(App.activeLayerIndex, blendSel.value);
+      Hist.snapshot('混合模式');
     });
 
     const opSlider=document.getElementById('layer-opacity-slider');
     const opNum   =document.getElementById('layer-opacity-num');
     opSlider.addEventListener('input', ()=>{ opNum.value=opSlider.value; LayerMgr.setOpacity(App.activeLayerIndex,+opSlider.value); });
-    opNum.addEventListener('change',   ()=>{ opSlider.value=opNum.value; LayerMgr.setOpacity(App.activeLayerIndex,+opNum.value); });
+    // 放開拉桿 / 輸入完成時才記一筆歷史（拖動過程不逐格記錄）
+    opSlider.addEventListener('change', ()=>Hist.snapshot('圖層不透明度'));
+    opNum.addEventListener('change',   ()=>{ opSlider.value=opNum.value; LayerMgr.setOpacity(App.activeLayerIndex,+opNum.value); Hist.snapshot('圖層不透明度'); });
   },
 
   _drawThumb(tc, src) {
@@ -787,6 +790,8 @@ const UI = {
         item.classList.remove('drag-over');
         const from=parseInt(e.dataTransfer.getData('text/plain'));
         const to=i;
+        // 從外部拖進來的檔案沒有圖層索引，不能當成重排
+        if(Number.isNaN(from) || !App.layers[from]) return;
         if(from!==to){ const l=App.layers.splice(from,1)[0]; App.layers.splice(to,0,l); App.activeLayerIndex=to; Hist.snapshot('重排圖層'); Engine.composite(); this.refreshLayerPanel(); }
       });
 

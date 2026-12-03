@@ -195,7 +195,12 @@ class MoveTool {
     Engine.composite();
   }
   onPointerUp(){
-    if(this._dragging){ this._dragging=false; Hist.snapshot('移動圖層'); }
+    if(this._dragging){
+      this._dragging=false;
+      const l=LayerMgr.active();
+      // 只點一下沒移動就不記錄，避免歷史紀錄（上限 30 筆）被空操作佔滿
+      if(l && (l.x!==this._ox || l.y!==this._oy)) Hist.snapshot('移動圖層');
+    }
   }
 }
 
@@ -329,7 +334,7 @@ class FillTool {
   onPointerDown(e,x,y){
     const l=LayerMgr.active(); if(!l||l.locked||l.type==='text') return;
     const tol=App.fill.tolerance||32;
-    this._floodFill(l, Math.round(x), Math.round(y), App.fgColor, tol);
+    this._floodFill(l, Math.floor(x), Math.floor(y), App.fgColor, tol);
     Hist.snapshot('填滿');
     Engine.composite();
   }
@@ -1042,6 +1047,8 @@ class TransformTool {
   _cancel() {
     if (!this._st) return;
     const {l,origImgData,prevToolName}=this._st;
+    const s=this._st;
+    if (s.origLX!==undefined) this._setLayerRect(l, s.origLX, s.origLY, s.origLW, s.origLH);
     l.ctx.putImageData(origImgData,0,0);
     this._st=null;
     document.getElementById('overlay-canvas').style.cursor='';
@@ -1052,9 +1059,7 @@ class TransformTool {
   _commit() {
     if (!this._st) return;
     const s=this._st, l=s.l;
-    l.ctx.clearRect(0,0,l.canvas.width,l.canvas.height);
-    l.ctx.drawImage(s.cutC,0,0);
-    this._drawFloat(l.ctx, l.x, l.y, s);
+    this._paintLayer();
     // Transform rasterizes text layers
     if(l.type==='text'){ l.type='image'; l.textData=null; }
     Hist.snapshot(s.commitLabel || this.label);
@@ -1079,11 +1084,41 @@ class TransformTool {
     ctx.restore();
   }
 
-  _renderFloat() {
+  _renderFloat() { this._paintLayer(); }
+
+  /** 重畫圖層 = 挖空後的底圖 + 變形中的浮動內容。
+      浮動內容超出圖層範圍時自動擴大圖層，避免放大/旋轉/移出後被裁掉。 */
+  _paintLayer() {
     const s=this._st, l=s.l;
+    if (s.origLX===undefined) {           // 第一次：記住原始圖層範圍（cutC 對應這個位置）
+      s.origLX=l.x; s.origLY=l.y; s.origLW=l.canvas.width; s.origLH=l.canvas.height;
+    }
+    // 浮動內容的外框（文件座標）
+    const c=this._handles();
+    const xs=[c[0].x,c[2].x,c[5].x,c[7].x], ys=[c[0].y,c[2].y,c[5].y,c[7].y];
+    let fx0=Math.floor(Math.min(...xs))-1, fy0=Math.floor(Math.min(...ys))-1;
+    let fx1=Math.ceil (Math.max(...xs))+1, fy1=Math.ceil (Math.max(...ys))+1;
+    // 最多擴到「畫布 ∪ 原圖層」，畫面外太遠的部分不保留，避免圖層無限變大
+    const ax0=Math.min(0,s.origLX), ay0=Math.min(0,s.origLY);
+    const ax1=Math.max(App.docWidth, s.origLX+s.origLW), ay1=Math.max(App.docHeight, s.origLY+s.origLH);
+    fx0=Math.max(fx0,ax0); fy0=Math.max(fy0,ay0); fx1=Math.min(fx1,ax1); fy1=Math.min(fy1,ay1);
+    let nx0=s.origLX, ny0=s.origLY, nx1=s.origLX+s.origLW, ny1=s.origLY+s.origLH;
+    if (fx1>fx0 && fy1>fy0) {
+      nx0=Math.min(nx0,fx0); ny0=Math.min(ny0,fy0); nx1=Math.max(nx1,fx1); ny1=Math.max(ny1,fy1);
+    }
+    this._setLayerRect(l, nx0, ny0, nx1-nx0, ny1-ny0);
     l.ctx.clearRect(0,0,l.canvas.width,l.canvas.height);
-    l.ctx.drawImage(s.cutC,0,0);
+    l.ctx.drawImage(s.cutC, s.origLX-l.x, s.origLY-l.y);
     this._drawFloat(l.ctx, l.x, l.y, s);
+  }
+
+  _setLayerRect(l, x, y, w, h) {
+    if (l.canvas.width!==w || l.canvas.height!==h) {
+      l.canvas.width=w; l.canvas.height=h;
+      l.ctx=l.canvas.getContext('2d');
+      l.ctx.imageSmoothingEnabled=false;
+    }
+    l.x=x; l.y=y;
   }
 
   /* ─────── Handle geometry ─────── */

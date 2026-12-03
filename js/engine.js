@@ -280,9 +280,11 @@ const Selection = {
     const tmp = new Uint8Array(W*H);
     const x0=Math.round(clamp(cx-rx,0,W)), xe=Math.round(clamp(cx+rx,0,W));
     const y0=Math.round(clamp(cy-ry,0,H)), ye=Math.round(clamp(cy+ry,0,H));
-    for (let y=y0;y<=ye;y++)
-      for (let x=x0;x<=xe;x++) {
-        const dx=(x-cx)/rx, dy=(y-cy)/ry;
+    if (rx<=0 || ry<=0) { this._apply(tmp, mode); return; }
+    // 以像素中心判斷；上限用 < 以免 x=W 溢位到下一列的最左邊
+    for (let y=y0;y<ye;y++)
+      for (let x=x0;x<xe;x++) {
+        const dx=(x+0.5-cx)/rx, dy=(y+0.5-cy)/ry;
         if (dx*dx+dy*dy<=1) tmp[y*W+x]=255;
       }
     this._apply(tmp, mode);
@@ -326,23 +328,23 @@ const Selection = {
     const imgData = layer.getImageData();  // layer-local pixels (LW×LH)
     const d = imgData.data;
     const tmp = new Uint8Array(DW*DH);     // selection mask in doc space
-    // Convert click from doc → layer-local
-    const cx = Math.round(clamp(px-lx, 0, LW-1));
-    const cy = Math.round(clamp(py-ly, 0, LH-1));
-    const si = (cy*LW+cx)*4;
-    const tr=d[si], tg=d[si+1], tb=d[si+2], ta=d[si+3];
+    // Convert click from doc → layer-local。圖層範圍外視為透明像素 (0,0,0,0)
+    const cx = Math.floor(px-lx), cy = Math.floor(py-ly);
+    const inLayer = (x, y) => x>=0 && x<LW && y>=0 && y<LH;
+    let tr=0, tg=0, tb=0, ta=0;
+    if (inLayer(cx, cy)) { const si=(cy*LW+cx)*4; tr=d[si]; tg=d[si+1]; tb=d[si+2]; ta=d[si+3]; }
     const thresh = tolerance * 4;
     // Check tolerance of a doc-space pixel (convert to layer-local to sample)
     const inTol = (dx, dy) => {
       const llx=dx-lx, lly=dy-ly;
-      if (llx<0||llx>=LW||lly<0||lly>=LH) return false; // outside layer = no match
+      if (!inLayer(llx, lly)) return tr+tg+tb+ta <= thresh;  // 圖層外 = 透明
       const i=(lly*LW+llx)*4;
       return Math.abs(d[i]-tr)+Math.abs(d[i+1]-tg)+Math.abs(d[i+2]-tb)+Math.abs(d[i+3]-ta) <= thresh;
     };
     if (contiguous) {
       // flood-fill in doc space starting from clicked doc coord
-      const startDX = Math.round(clamp(px, 0, DW-1));
-      const startDY = Math.round(clamp(py, 0, DH-1));
+      const startDX = Math.floor(clamp(px, 0, DW-1));
+      const startDY = Math.floor(clamp(py, 0, DH-1));
       const visited = new Uint8Array(DW*DH);
       const stack = [[startDX, startDY]];
       while (stack.length) {
