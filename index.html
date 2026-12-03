@@ -57,7 +57,7 @@
         "自由變形、縮放、旋轉",
         "影像調整：亮度/對比、色相/飽和、色階、曲線、色彩平衡",
         "濾鏡：模糊、銳利化、雜訊、像素化、浮雕、暗角等 13 種",
-        "AI 去背（本地推論，無需上傳）",
+        "AI 去背（本地推論，無需上傳，可自動清除殘渣碎塊）",
         "AI 物體移除（選取後填補）",
         "AI 超解析度放大（最高 4×）",
         "AI 智慧選取（SAM）",
@@ -73,7 +73,7 @@
       "screenshot": "https://dontpkme993.github.io/penpen/icons/cover.png",
       "inLanguage": "zh-TW",
       "image": "https://dontpkme993.github.io/penpen/icons/cover.png",
-      "softwareVersion": "0.11.0",
+      "softwareVersion": "0.11.1",
       "license": "https://opensource.org/licenses/MIT",
       "codeRepository": "https://github.com/dontpkme993/penpen"
     }
@@ -145,6 +145,14 @@
           "acceptedAnswer": {
             "@type": "Answer",
             "text": "PENPEN 是免費的瀏覽器工具，適合快速編輯、去背、套濾鏡等日常需求，無需安裝。Photoshop 功能更全面但需訂閱付費。PENPEN 的 AI 功能全部在本地運行，不需上傳圖片，隱私更有保障。"
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "AI 去背後留有細小殘渣，自動裁切切不乾淨怎麼辦？",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "AI 去背對話框的「清除碎塊」會自動移除與主體不相連的小碎塊與半透明殘渣（預設開啟）；裁切工具的「自動裁切」也可設定忽略不透明度低於指定百分比的像素（預設 5%），兩者搭配即可裁切乾淨。"
           }
         }
       ]
@@ -1372,7 +1380,7 @@
 
     <h3>AI 功能（本地推論，不上傳圖片）</h3>
     <ul>
-      <li><strong>AI 去背</strong>：自動偵測主體並移除背景，支援遮罩細調</li>
+      <li><strong>AI 去背</strong>：自動偵測主體並移除背景，支援遮罩細調，可自動清除殘渣碎塊</li>
       <li><strong>AI 物體移除</strong>：選取不需要的物體，AI 自動填補去除區域</li>
       <li><strong>AI 超解析度放大</strong>：最高 4× 放大並提升細節品質</li>
       <li><strong>AI 智慧選取（SAM）</strong>：點擊物體即自動產生精準選取範圍</li>
@@ -1392,10 +1400,13 @@
       <dd>支援 Chrome、Firefox、Edge、Safari 等現代瀏覽器。AI 功能建議使用支援 WebGPU 的 Chrome 以獲得最佳效能。</dd>
 
       <dt>可以儲存作業進度嗎？</dt>
-      <dd>可以。PENPEN 支援 .pp 專案格式，完整保留所有圖層與編輯歷史。也支援多分頁同時開啟多個專案。</dd>
+      <dd>可以。PENPEN 支援 .pp 專案格式，完整保留所有圖層、位置、不透明度與混合模式，文字圖層重新開啟後仍可編輯（編輯歷史不會存入專案檔）。也支援多分頁同時開啟多個專案。</dd>
 
       <dt>支援哪些匯出格式？</dt>
       <dd>支援匯出為 PNG、JPEG、WebP，JPEG 與 WebP 可調整壓縮品質。</dd>
+
+      <dt>AI 去背後留有細小殘渣，自動裁切切不乾淨怎麼辦？</dt>
+      <dd>AI 去背對話框的「清除碎塊」會自動移除與主體不相連的小碎塊與半透明殘渣（預設開啟）；裁切工具的「自動裁切」也可設定忽略不透明度低於指定百分比的像素（預設 5%），兩者搭配即可裁切乾淨。</dd>
 
       <dt>有 Photoshop 的替代方案嗎？</dt>
       <dd>PENPEN 提供多圖層編輯、選取遮罩、影像調整、濾鏡等核心功能，適合日常圖片編輯需求，且完全免費、無需安裝，是輕量化的 Photoshop 替代選擇。</dd>

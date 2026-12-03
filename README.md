@@ -7,7 +7,7 @@
     ·
     <a href="https://github.com/dontpkme993/penpen/issues">回報問題</a>
   </p>
-  <img src="https://img.shields.io/badge/version-0.11.0-blue" alt="version">
+  <img src="https://img.shields.io/badge/version-0.11.1-blue" alt="version">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="license">
   <img src="https://img.shields.io/badge/no_backend-pure_frontend-orange" alt="pure frontend">
 </div>
@@ -63,7 +63,7 @@ PENPEN 是一款完全在瀏覽器中運行的圖像編輯器，基於 HTML5 Can
 
 | 工具 | 預設模型 | 說明 |
 |------|----------|------|
-| **AI 去背** | `briaai/RMBG-1.4` | 自動移除背景，支援遮罩微調後確認 |
+| **AI 去背** | `briaai/RMBG-1.4` | 自動移除背景，支援遮罩微調後確認，可自動清除殘渣碎塊 |
 | **AI 移除物體** | `Carve/LaMa-ONNX` | 選取後以 AI 填補去除區域 |
 | **AI 放大** | `Xenova/4x_APISR_GRL_GAN_generator-onnx` | 最高 4× 超解析度放大，支援分塊推論 |
 | **AI 智慧選取** | `Xenova/slimsam-77-uniform` | 點擊物體自動產生精準選取範圍 (SAM) |
@@ -91,7 +91,7 @@ PENPEN 是一款完全在瀏覽器中運行的圖像編輯器，基於 HTML5 Can
 ### 其他功能
 
 - **多分頁**：同時開啟多個專案，自動儲存各分頁狀態
-- **專案格式**：儲存 / 開啟 `.pp` 格式，保留所有圖層與歷史
+- **專案格式**：儲存 / 開啟 `.pp` 格式，保留所有圖層（文字圖層可再編輯）；編輯歷史不存入專案檔
 - **匯出**：PNG、JPEG、WebP（可調整品質）
 - **完整 Undo/Redo**：幾乎所有操作均可復原
 - **選取操作**：擴大 / 內縮選取區、反向選取、全選
@@ -193,10 +193,13 @@ penpen/
 支援 Chrome、Firefox、Edge、Safari 等現代瀏覽器。AI 功能建議使用支援 WebGPU 的 Chrome 以獲得最佳效能。
 
 **可以儲存作業進度嗎？**
-可以。PENPEN 支援 `.pp` 專案格式，完整保留所有圖層與編輯歷史，重新開啟後可繼續作業。
+可以。PENPEN 支援 `.pp` 專案格式，完整保留所有圖層、位置、不透明度與混合模式，文字圖層重新開啟後仍可編輯，可繼續作業（編輯歷史不會存入專案檔）。
 
 **支援哪些匯出格式？**
 支援匯出為 PNG、JPEG、WebP，JPEG 與 WebP 可調整壓縮品質。
+
+**AI 去背後留有細小殘渣，自動裁切切不乾淨怎麼辦？**
+AI 去背對話框的「清除碎塊」會自動移除與主體不相連的小碎塊與半透明殘渣（預設開啟）；裁切工具的「自動裁切」也可設定忽略不透明度低於指定百分比的像素（預設 5%），兩者搭配即可裁切乾淨。
 
 **PENPEN 和 Photoshop 有什麼差別？**
 PENPEN 免費且無需安裝，適合日常圖片編輯、去背、套濾鏡等需求。AI 功能全程本地運行，隱私更有保障。Photoshop 功能更全面但需訂閱付費。
