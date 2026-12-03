@@ -603,6 +603,9 @@ const AiRmbg = {
     // Create mask layer: white = keep, black = remove
     const maskLayer = new Layer('去背遮罩', w, h);
     maskLayer.type = 'rmbg-mask';
+    // 遮罩是以目標圖層的本地座標產生的，需對齊目標圖層的偏移
+    maskLayer.x = targetLayer.x;
+    maskLayer.y = targetLayer.y;
     maskLayer.opacity = 70;  // semi-transparent so original is visible underneath
     const imgData = maskLayer.ctx.createImageData(w, h);
     for (let i = 0; i < mask.length; i++) {
@@ -630,7 +633,7 @@ const AiRmbg = {
 
     this._setEditMode(true);
     this._setProgress(0);
-    this._setStatus('遮罩已建立。用白色筆刷保留、黑色或橡皮擦移除，完成後確認套用');
+    this._setStatus('遮罩已建立。用筆刷塗回要保留的部分、橡皮擦擦掉要移除的部分，完成後確認套用');
   },
 
   // Apply the edited mask layer to the original image, then clean up
@@ -645,23 +648,28 @@ const AiRmbg = {
 
     const histBase = this._maskEditHistoryBase;
 
-    // Scale mask canvas to target size if they differ (shouldn't normally happen)
+    // 依兩圖層在文件中的實際位置對齊遮罩（使用者編輯期間可能移動過任一圖層）
     const tw = targetLayer.canvas.width, th = targetLayer.canvas.height;
-    let maskPx;
-    if (maskLayer.canvas.width === tw && maskLayer.canvas.height === th) {
-      maskPx = maskLayer.ctx.getImageData(0, 0, tw, th).data;
-    } else {
-      const tmp = document.createElement('canvas');
-      tmp.width = tw; tmp.height = th;
-      tmp.getContext('2d').drawImage(maskLayer.canvas, 0, 0, tw, th);
-      maskPx = tmp.getContext('2d').getImageData(0, 0, tw, th).data;
-    }
+    const mw = maskLayer.canvas.width,  mh = maskLayer.canvas.height;
+    const offX = Math.round(targetLayer.x - maskLayer.x);
+    const offY = Math.round(targetLayer.y - maskLayer.y);
+    const maskPx = maskLayer.ctx.getImageData(0, 0, mw, mh).data;
 
-    // Apply mask R channel as alpha multiplier on target layer
+    // 遮罩值 = 亮度 × 不透明度：白=保留、黑=移除；半透明像素（例如遮罩圖層被調成透明）也按比例計算。
+    // 遮罩圖層沒覆蓋到的區域維持原樣。
     const imgData = targetLayer.ctx.getImageData(0, 0, tw, th);
     const d = imgData.data;
-    for (let i = 0; i < tw * th; i++) {
-      d[i * 4 + 3] = Math.round(d[i * 4 + 3] * maskPx[i * 4] / 255);
+    for (let y = 0; y < th; y++) {
+      const my = y + offY;
+      if (my < 0 || my >= mh) continue;
+      for (let x = 0; x < tw; x++) {
+        const mx = x + offX;
+        if (mx < 0 || mx >= mw) continue;
+        const q = (my * mw + mx) * 4;
+        const m = maskPx[q] * maskPx[q + 3] / 65025;
+        const p = (y * tw + x) * 4 + 3;
+        d[p] = Math.round(d[p] * m);
+      }
     }
     targetLayer.ctx.putImageData(imgData, 0, 0);
 

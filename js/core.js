@@ -333,6 +333,8 @@ const LayerMgr = {
     if (!src) return;
     const l = new Layer(src.name+' 副本', src.canvas.width, src.canvas.height);
     l.ctx.drawImage(src.canvas,0,0);
+    l.x         = src.x;
+    l.y         = src.y;
     l.opacity   = src.opacity;
     l.blendMode = src.blendMode;
     l.visible   = src.visible;
