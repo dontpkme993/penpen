@@ -73,14 +73,22 @@ function strokeDab(ctx, x, y, size, color, opacity, hardness, erasing=false, flo
   ctx.restore();
 }
 
-function paintLine(ctx, x1,y1,x2,y2, size, color, opacity, hardness, spacing, erasing=false) {
+/* 沿線段以固定間距蓋點。起點（上一個點）已經蓋過，不重複蓋；
+   移動距離不足一個間距時不蓋。回傳最後一個點在線段上的比例 t（0 = 沒蓋），
+   呼叫端據此更新「上一個點」，讓慢速移動時的點距仍符合筆刷間距設定。 */
+function _dabPositions(x1,y1,x2,y2, size, spacing) {
   const dist = Math.hypot(x2-x1,y2-y1);
   const step = Math.max(1, size*spacing);
-  const steps= Math.max(1, Math.ceil(dist/step));
-  for(let i=0;i<=steps;i++){
-    const t=i/steps;
+  const n = Math.floor(dist/step);
+  return { n, tStep: dist>0 ? step/dist : 0 };
+}
+function paintLine(ctx, x1,y1,x2,y2, size, color, opacity, hardness, spacing, erasing=false) {
+  const { n, tStep } = _dabPositions(x1,y1,x2,y2, size, spacing);
+  for(let i=1;i<=n;i++){
+    const t=i*tStep;
     strokeDab(ctx, lerp(x1,x2,t), lerp(y1,y2,t), size, color, opacity, hardness, erasing);
   }
+  return n*tStep;
 }
 
 /* ─────────────────────────────────────────────
@@ -169,13 +177,12 @@ function strokeDabAccum(ctx, x, y, size, opacity, hardness, flowAlpha=1) {
 }
 
 function paintLineAccum(ctx, x1,y1,x2,y2, size, opacity, hardness, spacing) {
-  const dist=Math.hypot(x2-x1,y2-y1);
-  const step=Math.max(1,size*spacing);
-  const steps=Math.max(1,Math.ceil(dist/step));
-  for(let i=0;i<=steps;i++){
-    const t=i/steps;
+  const { n, tStep } = _dabPositions(x1,y1,x2,y2, size, spacing);
+  for(let i=1;i<=n;i++){
+    const t=i*tStep;
     strokeDabAccum(ctx, lerp(x1,x2,t), lerp(y1,y2,t), size, opacity, hardness);
   }
+  return n*tStep;
 }
 
 /* ═══════════════════════════════════════════
@@ -235,13 +242,15 @@ class BrushTool {
     if(!this._drawing) return;
     const l=LayerMgr.active(); if(!l||l.locked) return;
     const pressure=e.pointerType==='mouse'?1:(e.pressure||1);
+    let t;
     if (!Selection.empty()) {
-      paintLine(_SB.bufCtx, this._lx,this._ly,x,y, this.size*pressure, this.color, this.opacity, this.hardness, this.spacing);
-      _SB.flush(l, false);
+      t=paintLine(_SB.bufCtx, this._lx,this._ly,x,y, this.size*pressure, this.color, this.opacity, this.hardness, this.spacing);
+      if (t>0) _SB.flush(l, false);
     } else {
-      paintLine(l.ctx, this._lx-l.x,this._ly-l.y,x-l.x,y-l.y, this.size*pressure, this.color, this.opacity, this.hardness, this.spacing);
+      t=paintLine(l.ctx, this._lx-l.x,this._ly-l.y,x-l.x,y-l.y, this.size*pressure, this.color, this.opacity, this.hardness, this.spacing);
     }
-    this._lx=x; this._ly=y;
+    if (!(t>0)) return;   // 移動不足一個筆刷間距：先不蓋，保留上一點
+    this._lx=lerp(this._lx,x,t); this._ly=lerp(this._ly,y,t);
     Engine.composite();
   }
   onPointerUp(){
@@ -306,21 +315,23 @@ class EraserTool extends BrushTool {
     if(!this._drawing) return;
     const l=LayerMgr.active(); if(!l||l.locked) return;
     const p=e.pointerType==='mouse'?1:(e.pressure||1);
+    let t;
     if (l.type === 'rmbg-mask') {
       // On mask layer: paint black (= remove) instead of erasing to transparency
       if (!Selection.empty()) {
-        paintLine(_SB.bufCtx, this._lx,this._ly,x,y, this.size*p,'#000000',this.opacity,this.hardness,this.spacing);
-        _SB.flush(l, false);
+        t=paintLine(_SB.bufCtx, this._lx,this._ly,x,y, this.size*p,'#000000',this.opacity,this.hardness,this.spacing);
+        if (t>0) _SB.flush(l, false);
       } else {
-        paintLine(l.ctx,this._lx-l.x,this._ly-l.y,x-l.x,y-l.y,this.size*p,'#000000',this.opacity,this.hardness,this.spacing,false);
+        t=paintLine(l.ctx,this._lx-l.x,this._ly-l.y,x-l.x,y-l.y,this.size*p,'#000000',this.opacity,this.hardness,this.spacing,false);
       }
     } else if (!Selection.empty()) {
-      paintLineAccum(_SB.bufCtx, this._lx,this._ly,x,y, this.size*p, this.opacity, this.hardness, this.spacing);
-      _SB.flush(l, true);
+      t=paintLineAccum(_SB.bufCtx, this._lx,this._ly,x,y, this.size*p, this.opacity, this.hardness, this.spacing);
+      if (t>0) _SB.flush(l, true);
     } else {
-      paintLine(l.ctx,this._lx-l.x,this._ly-l.y,x-l.x,y-l.y,this.size*p,this.color,this.opacity,this.hardness,this.spacing,true);
+      t=paintLine(l.ctx,this._lx-l.x,this._ly-l.y,x-l.x,y-l.y,this.size*p,this.color,this.opacity,this.hardness,this.spacing,true);
     }
-    this._lx=x; this._ly=y;
+    if (!(t>0)) return;   // 移動不足一個筆刷間距：先不蓋，保留上一點
+    this._lx=lerp(this._lx,x,t); this._ly=lerp(this._ly,y,t);
     Engine.composite();
   }
   onPointerUp(){ if(this._drawing){ Hist.snapshot('橡皮擦'); this._drawing=false; } }

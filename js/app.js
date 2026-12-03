@@ -237,6 +237,7 @@ const App = {
 	},
 
 	flipDocument(dir) {
+		const W = this.docWidth, H = this.docHeight;
 		this.layers.forEach(l => {
 			const tmp = document.createElement('canvas');
 			tmp.width = l.canvas.width;
@@ -247,7 +248,20 @@ const App = {
 			tc.drawImage(l.canvas, 0, 0);
 			l.ctx.clearRect(0, 0, l.canvas.width, l.canvas.height);
 			l.ctx.drawImage(tmp, 0, 0);
+			// 圖層位置也要以畫布為軸鏡像，否則非滿版圖層會停在原處
+			if (dir === 'h') l.x = W - (l.x + l.canvas.width);
+			else             l.y = H - (l.y + l.canvas.height);
+			// 鏡像後的文字無法再用 textData 重新排版，轉為點陣圖層
+			if (l.type === 'text') { l.type = 'image'; l.textData = null; }
 		});
+		// 選取範圍一起翻轉
+		if (!Selection.empty()) {
+			const m = Selection.mask, out = new Uint8Array(m.length);
+			for (let y = 0; y < H; y++)
+				for (let x = 0; x < W; x++)
+					out[y * W + x] = dir === 'h' ? m[y * W + (W - 1 - x)] : m[(H - 1 - y) * W + x];
+			Selection._apply(out, 'new');
+		}
 		Hist.snapshot(dir === 'h' ? '水平翻轉' : '垂直翻轉');
 		Engine.composite();
 		UI.refreshLayerPanel();
@@ -539,6 +553,7 @@ const FileManager = {
 	_placeMode: false, // true = 置入（保留現有畫布）；false = 開啟（重設畫布尺寸）
 
 	openFile(file) {
+		if (ProjectTabs._aiBusy()) return;
 		// Check if this file is already open
 		const existingIdx = ProjectTabs.findTabBySourceKey(file.name);
 		if (existingIdx >= 0) {
@@ -587,6 +602,7 @@ const FileManager = {
 
 	// Returns Promise<null> on success, throws Error with message on failure
 	openFromUrl(rawUrl) {
+		if (ProjectTabs._aiBusy()) return Promise.reject(new Error('AI 工具處理中，請稍候'));
 		const url = rawUrl.trim();
 		if (!url) return Promise.reject(new Error('請輸入網址'));
 
@@ -649,6 +665,7 @@ const FileManager = {
 				Engine.composite();
 				UI.refreshLayerPanel();
 			};
+			img.onerror = () => alert(`無法置入「${file.name}」：檔案損毀或格式不支援`);
 			img.src = e.target.result;
 		};
 		reader.readAsDataURL(file);
@@ -753,6 +770,7 @@ const FileManager = {
 
 	/* ── 開啟專案 (.pp) ── */
 	loadProject(file) {
+		if (ProjectTabs._aiBusy()) return;
 		// Check if this project is already open
 		const existingIdx = ProjectTabs.findTabBySourceKey(file.name);
 		if (existingIdx >= 0) {
@@ -1098,6 +1116,16 @@ const ProjectTabs = {
    ═══════════════════════════════════════════ */
 function initKeyboard() {
 	document.addEventListener('keydown', e => {
+		// 調整 / 濾鏡預覽中：只接受 Esc（取消），其他快捷鍵（復原、切換工具等）都會打亂預覽
+		const previewDlg = ['dlg-adj', 'dlg-filter'].find(id => !document.getElementById(id)?.classList.contains('hidden'));
+		if (previewDlg) {
+			if (e.key === 'Escape') {
+				document.getElementById(previewDlg === 'dlg-adj' ? 'adj-cancel' : 'flt-cancel')?.click();
+				e.preventDefault();
+			}
+			return;
+		}
+
 		const tag = document.activeElement.tagName.toLowerCase();
 		if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
 
@@ -1235,6 +1263,7 @@ function initKeyboard() {
 					e.preventDefault();
 					break;
 				case 'o':
+					FileManager._placeMode = false;
 					document.getElementById('file-input').click();
 					e.preventDefault();
 					break;
@@ -1432,10 +1461,17 @@ function initPointerEvents() {
 	});
 
 	// Wheel zoom
+	// 累積滾動量再縮放：滑鼠滾輪一格約 100，觸控板會連續送出很多小量事件，
+	// 若每個事件都跳一級縮放，觸控板輕滑一下就會從最小縮到最大
+	let wheelAcc = 0;
 	ov.addEventListener('wheel', e => {
 		e.preventDefault();
-		if (e.deltaY < 0) ZoomPan.zoomIn(e.clientX, e.clientY);
+		const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1;   // 行 / 頁 → 像素
+		wheelAcc += e.deltaY * unit;
+		if (Math.abs(wheelAcc) < 50) return;
+		if (wheelAcc < 0) ZoomPan.zoomIn(e.clientX, e.clientY);
 		else ZoomPan.zoomOut(e.clientX, e.clientY);
+		wheelAcc = 0;
 	}, {
 		passive: false
 	});
@@ -1512,6 +1548,8 @@ function initDragDrop() {
 		}
 	});
 
+	// 使用者在檔案視窗按取消時重設置入模式，否則下一次「開啟」會被當成「置入」
+	document.getElementById('file-input').addEventListener('cancel', () => { FileManager._placeMode = false; });
 	document.getElementById('file-input').addEventListener('change', e => {
 		const file = e.target.files[0];
 		if (!file) return;
@@ -1830,7 +1868,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
 	// Welcome screen buttons
 	document.getElementById('wlc-new').addEventListener('click', () => UI.showDialog('dlg-new'));
-	document.getElementById('wlc-open').addEventListener('click', () => document.getElementById('file-input').click());
+	document.getElementById('wlc-open').addEventListener('click', () => { FileManager._placeMode = false; document.getElementById('file-input').click(); });
 	document.getElementById('wlc-project').addEventListener('click', () => document.getElementById('wpp-input').click());
 
 	// Init Minimap

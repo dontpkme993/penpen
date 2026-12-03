@@ -2673,3 +2673,10 @@ select:focus {
 #seo-content strong {
   color: var(--c-text-dim, #666);
 }
+
+/* 調整 / 濾鏡對話框開啟時鎖住其他操作：預覽是直接寫在目前圖層上的，
+   這段期間切換圖層、繪圖、復原都會讓「取消」還原到錯誤的圖層 */
+body:has(#dlg-adj:not(.hidden)) :is(#menu-bar, #options-bar, #tab-bar, #toolbar, #canvas-scroll-area, #right-panels),
+body:has(#dlg-filter:not(.hidden)) :is(#menu-bar, #options-bar, #tab-bar, #toolbar, #canvas-scroll-area, #right-panels) {
+  pointer-events: none;
+}

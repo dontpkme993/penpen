@@ -865,7 +865,7 @@ const UI = {
 
     // File
     bind('m-new',          ()=>this.showDialog('dlg-new'));
-    bind('m-open',         ()=>document.getElementById('file-input').click());
+    bind('m-open',         ()=>{ FileManager._placeMode = false; document.getElementById('file-input').click(); });
     bind('m-save-project', ()=>FileManager.saveProject());
     bind('m-open-project', ()=>document.getElementById('wpp-input').click());
     bind('m-export',       ()=>this.showExportDialog());
@@ -969,6 +969,7 @@ const UI = {
       const h=Math.max(1,parseInt(document.getElementById('nw-height').value)||600);
       const bg=document.getElementById('nw-bg').value;
       if(tooBig(w,h)) return;
+      if(ProjectTabs._aiBusy()) return;
       this.hideDialog('dlg-new');
       App.newDocument(w,h,bg);
     });

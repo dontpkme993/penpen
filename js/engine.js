@@ -143,6 +143,7 @@ const Engine = {
     wrapper.style.gridTemplateRows = `${sz} 1fr`;
     document.getElementById('m-rulers')
       ?.classList.toggle('view-on', show);
+    if (show) requestAnimationFrame(() => Ruler.draw());   // 版面調整完再畫
   }
 };
 
@@ -669,6 +670,7 @@ const Selection = {
    ═══════════════════════════════════════════ */
 const Ruler = {
   draw() {
+    if (!Engine.rulersVisible) return;   // 隱藏時不畫（滑鼠每移動一下都會呼叫）
     const rulerH=document.getElementById('ruler-h');
     const rulerV=document.getElementById('ruler-v');
     const sa=document.getElementById('canvas-scroll-area');
@@ -784,8 +786,14 @@ const Minimap = {
     window.addEventListener('pointerup',    () => { this._dragging = false; });
   },
 
-  /** 完整重繪（縮圖 + viewport 矩形），在 Engine.composite() 後呼叫 */
+  /** 完整重繪（縮圖 + viewport 矩形），在 Engine.composite() 後呼叫。
+      筆刷每移動一下就會 composite 一次，這裡合併成每個影格最多重繪一次 */
   update() {
+    if (this._fullRaf) return;
+    this._fullRaf = requestAnimationFrame(() => { this._fullRaf = null; this._updateNow(); });
+  },
+
+  _updateNow() {
     if (!this._canvas || !App.docWidth) return;
     const panel = document.getElementById('panel-minimap');
     if (!panel || panel.classList.contains('panel-closed') ||
