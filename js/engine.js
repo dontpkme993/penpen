@@ -28,6 +28,10 @@ const Engine = {
     this.mainCtx.imageSmoothingEnabled    = false;
     this.overlayCtx.imageSmoothingEnabled = false;
     this._startMarch();
+    // Ants canvas only covers the visible viewport → redraw when the view moves
+    const redrawAnts = () => Selection.drawAnts(null, this.marchOffset);
+    document.getElementById('canvas-scroll-area')?.addEventListener('scroll', redrawAnts, { passive: true });
+    window.addEventListener('resize', redrawAnts);
   },
 
   resize(w, h) {
@@ -178,6 +182,7 @@ const ZoomPan = {
     }
 
     document.getElementById('st-zoom').textContent = `縮放: ${Math.round(App.zoom*100)}%`;
+    Selection.drawAnts(null, Engine.marchOffset);
     Ruler.draw();
     if (typeof Minimap !== 'undefined') Minimap._scheduleViewport();
   },
@@ -212,7 +217,14 @@ const Selection = {
   mask:  null,   // Uint8Array, length = docWidth*docHeight
   bbox:  null,   // {x,y,w,h} or null
   _maskCanvas: null,
-  _maskDirty:  true,
+  _md:         true,
+  _edgesDirty: true,   // marching-ants edge cache needs rebuild
+  _edgeCache:  null,
+  _antsPattern: null,
+  _antsPatternDpr: 0,
+  // Any code that marks the mask dirty also invalidates the ants edge cache
+  get _maskDirty()  { return this._md; },
+  set _maskDirty(v) { this._md = v; if (v) this._edgesDirty = true; },
 
   init() {
     const sz = App.docWidth * App.docHeight;
@@ -403,36 +415,152 @@ const Selection = {
       el.textContent='無選取';
   },
 
-  /** Draw marching ants on overlay canvas */
-  drawAnts(oc, offset) {
-    if (!this.bbox) return;
-    const W=App.docWidth, H=App.docHeight;
-    // Compensate for zoom so the outline always appears 1 CSS-pixel thick
-    const invZoom = 1 / App.zoom;
-    const dash = 5 * invZoom;
-    oc.save();
-    oc.strokeStyle='black';
-    oc.lineWidth=invZoom;
-    oc.setLineDash([dash, dash]);
-    oc.lineDashOffset=offset * invZoom;
-    this._traceEdges(oc, W, H);
-    oc.strokeStyle='white';
-    oc.lineDashOffset=(offset + 5) * invZoom;
-    this._traceEdges(oc, W, H);
-    oc.restore();
+  /**
+   * Draw marching ants.
+   * Drawn on a dedicated screen-resolution canvas (#ants-canvas) that covers only
+   * the visible part of the document, so the outline is always exactly one device
+   * pixel wide with the same dash length, regardless of zoom level.
+   * (The `oc` overlay argument is kept for call-site compatibility but unused.)
+   */
+  drawAnts(_oc, offset) {
+    const cv = document.getElementById('ants-canvas');
+    if (!cv || !Engine.overlayCanvas) return;
+    const ctx = cv.getContext('2d');
+    const hide = () => { if (cv.width || cv.height) { cv.width = 0; cv.height = 0; } cv.style.width = cv.style.height = '0px'; };
+    if (!this.bbox || !this.mask) { hide(); return; }
+
+    // Visible region = doc rect ∩ scroll-area viewport (CSS px, client coords)
+    const ov = Engine.overlayCanvas;
+    const or = ov.getBoundingClientRect();
+    const sa = document.getElementById('canvas-scroll-area');
+    let vl = or.left, vt = or.top, vr = or.right, vb = or.bottom;
+    if (sa) {
+      const sr = sa.getBoundingClientRect();
+      const sl = sr.left + sa.clientLeft, st = sr.top + sa.clientTop;
+      vl = Math.max(vl, sl); vt = Math.max(vt, st);
+      vr = Math.min(vr, sl + sa.clientWidth); vb = Math.min(vb, st + sa.clientHeight);
+    }
+    // Pad by a few px so lines on the doc border are not clipped
+    vl = Math.floor(vl) - 2; vt = Math.floor(vt) - 2;
+    vr = Math.ceil(vr) + 2;  vb = Math.ceil(vb) + 2;
+    const vw = vr - vl, vh = vb - vt;
+    if (vw <= 0 || vh <= 0) { hide(); return; }
+
+    const dpr = window.devicePixelRatio || 1;
+    const pw = Math.round(vw * dpr), ph = Math.round(vh * dpr);
+    if (cv.width !== pw)  cv.width  = pw;
+    if (cv.height !== ph) cv.height = ph;
+    cv.style.left   = (vl - or.left) + 'px';
+    cv.style.top    = (vt - or.top)  + 'px';
+    cv.style.width  = vw + 'px';
+    cv.style.height = vh + 'px';
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, pw, ph);
+
+    const z = App.zoom;
+    const s = z * dpr;                       // doc px → device px
+    const ox = (or.left - vl) * dpr;         // doc origin in device px
+    const oy = (or.top  - vt) * dpr;
+    const lw = Math.max(1, Math.round(dpr));
+    const half = (lw % 2) ? 0.5 : 0;         // pixel-snap for crisp lines
+    const X = x => Math.round(ox + x * s) + half;
+    const Y = y => Math.round(oy + y * s) + half;
+
+    // Visible doc range (for culling)
+    const dx0 = (-ox) / s - 1, dx1 = (pw - ox) / s + 1;
+    const dy0 = (-oy) / s - 1, dy1 = (ph - oy) / s + 1;
+
+    const { h, v } = this._getEdges();
+    ctx.beginPath();
+    for (let i = 0; i < h.length; i += 3) {
+      const y = h[i], x0 = h[i+1], x1 = h[i+2];
+      if (y < dy0 || y > dy1 || x1 < dx0 || x0 > dx1) continue;
+      const py = Y(y);
+      ctx.moveTo(X(Math.max(x0, dx0)), py);
+      ctx.lineTo(X(Math.min(x1, dx1)), py);
+    }
+    for (let i = 0; i < v.length; i += 3) {
+      const x = v[i], y0 = v[i+1], y1 = v[i+2];
+      if (x < dx0 || x > dx1 || y1 < dy0 || y0 > dy1) continue;
+      const px = X(x);
+      ctx.moveTo(px, Y(Math.max(y0, dy0)));
+      ctx.lineTo(px, Y(Math.min(y1, dy1)));
+    }
+
+    // Diagonal black/white stripe pattern: dash phase depends on screen position,
+    // not on path length, so short / fragmented edges still march consistently.
+    const pat = this._getAntsPattern(ctx, dpr);
+    const period = Math.round(10 * dpr);
+    // Anchor phase to doc origin so scrolling doesn't jitter; integer shift keeps pixels pure black/white
+    const shift = Math.round((offset % 10) * dpr + ox + oy) % period;
+    if (pat.setTransform) pat.setTransform(new DOMMatrix([1, 0, 0, 1, shift, 0]));
+    ctx.lineWidth = lw;
+    ctx.lineCap = 'square';
+    ctx.strokeStyle = pat;
+    ctx.stroke();
   },
 
-  _traceEdges(oc, W, H) {
-    oc.beginPath();
-    const mask=this.mask;
-    const get=(x,y)=>x>=0&&x<W&&y>=0&&y<H?mask[y*W+x]:0;
-    for(let y=0;y<=H;y++)
-      for(let x=0;x<=W;x++){
-        const c=get(x,y), l=get(x-1,y), u=get(x,y-1);
-        if(c!==l){ oc.moveTo(x,y); oc.lineTo(x,y+1); }
-        if(c!==u){ oc.moveTo(x,y); oc.lineTo(x+1,y); }
+  _getAntsPattern(ctx, dpr) {
+    if (this._antsPattern && this._antsPatternDpr === dpr) return this._antsPattern;
+    const P = Math.max(2, Math.round(10 * dpr));
+    const c = document.createElement('canvas');
+    c.width = P; c.height = P;
+    const g = c.getContext('2d');
+    const id = g.createImageData(P, P);
+    for (let y = 0; y < P; y++)
+      for (let x = 0; x < P; x++) {
+        const white = ((x + y) % P) < P / 2;
+        const b = (y * P + x) * 4;
+        id.data[b] = id.data[b+1] = id.data[b+2] = white ? 255 : 0;
+        id.data[b+3] = 255;
       }
-    oc.stroke();
+    g.putImageData(id, 0, 0);
+    this._antsPattern = ctx.createPattern(c, 'repeat');
+    this._antsPatternDpr = dpr;
+    return this._antsPattern;
+  },
+
+  /**
+   * Boundary edges of the selection, merged into runs (cached until the mask changes).
+   * h: [y, x0, x1, ...]  horizontal runs;  v: [x, y0, y1, ...]  vertical runs.
+   * Pixels with mask ≥ 128 count as selected (falls back to > 0 for faint masks).
+   */
+  _getEdges() {
+    const W = App.docWidth, H = App.docHeight, mask = this.mask, bb = this.bbox;
+    const c = this._edgeCache;
+    if (!this._edgesDirty && c && c.mask === mask && c.W === W && c.H === H && c.bbox === bb) return c;
+
+    const build = (thr) => {
+      const h = [], v = [];
+      const x0 = Math.max(0, bb.x), x1 = Math.min(W, bb.x + bb.w);
+      const y0 = Math.max(0, bb.y), y1 = Math.min(H, bb.y + bb.h);
+      const sel = (x, y) => x >= 0 && x < W && y >= 0 && y < H && mask[y * W + x] >= thr;
+      // Horizontal edges between row y-1 and row y
+      for (let y = y0; y <= y1; y++) {
+        let run = -1;
+        for (let x = x0; x <= x1; x++) {
+          const e = x < x1 && sel(x, y) !== sel(x, y - 1);
+          if (e) { if (run < 0) run = x; }
+          else if (run >= 0) { h.push(y, run, x); run = -1; }
+        }
+      }
+      // Vertical edges between column x-1 and column x
+      for (let x = x0; x <= x1; x++) {
+        let run = -1;
+        for (let y = y0; y <= y1; y++) {
+          const e = y < y1 && sel(x, y) !== sel(x - 1, y);
+          if (e) { if (run < 0) run = y; }
+          else if (run >= 0) { v.push(x, run, y); run = -1; }
+        }
+      }
+      return { h, v };
+    };
+
+    let r = bb ? build(128) : { h: [], v: [] };
+    if (bb && !r.h.length && !r.v.length) r = build(1);
+    this._edgeCache = { mask, W, H, bbox: bb, h: r.h, v: r.v };
+    this._edgesDirty = false;
+    return this._edgeCache;
   },
 
   /** Apply selection mask to a ctx (clip) before drawing */

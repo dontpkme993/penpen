@@ -841,6 +841,17 @@ html, body {
   cursor: crosshair;
 }
 
+/* Marching ants: screen-resolution canvas covering only the visible part of the doc */
+#ants-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
 /* ═══ Right Panels ═══ */
 #right-panels {
   width: var(--panel-w);
